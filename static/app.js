@@ -365,12 +365,23 @@ function renderCalendar() {
   renderTodayBox();
   const wrap = $("#calendar-week"); wrap.innerHTML = "";
   const dates = weekDates(state.week);
-  const list = state.tasks.filter(t => !state.filterProject || t.project_id===state.filterProject);
+  // 用全部任务按日期区间铺开：跨周任务在本周覆盖的每一天都显示，不再受 week 归属限制
+  const list = state.allTasks.filter(t => !state.filterProject || t.project_id===state.filterProject);
   const wdMap = {}; state.wdDays.forEach(d => wdMap[d.day] = d);
+  const projMap = {}; state.projects.forEach(p => projMap[p.id] = p);
+  // 区间：优先用任务自己的 day/due_date；任务没日期则用所属项目的 start_date/end_date
+  const span = t => {
+    if (t.day || t.due_date) return { s: t.day || t.due_date, e: t.due_date || t.day };
+    const p = t.project_id && projMap[t.project_id];
+    if (p && (p.start_date || p.end_date)) return { s: p.start_date || p.end_date, e: p.end_date || p.start_date };
+    return { s: null, e: null };
+  };
+  const covers = (t, iso) => { const {s,e} = span(t); return !!(s && e && s <= iso && iso <= e); };
   const pool = document.createElement("div"); pool.className = "unscheduled";
-  pool.innerHTML = `<div class="cal-head">[ ] 未安排 <span class="date-num">${list.filter(t=>!t.day).length} 项</span></div>`;
+  const unscheduled = list.filter(t => { const {s,e} = span(t); return !s || !e; });
+  pool.innerHTML = `<div class="cal-head">[ ] 未安排 <span class="date-num">${unscheduled.length} 项</span></div>`;
   const poolBody = document.createElement("div"); poolBody.className = "cal-body";
-  list.filter(t=>!t.day).forEach(t => poolBody.appendChild(taskCard(t)));
+  unscheduled.forEach(t => poolBody.appendChild(taskCard(t)));
   pool.appendChild(poolBody); wrap.appendChild(pool);
   dates.forEach((iso,i) => {
     const rest = wdMap[iso] && wdMap[iso].kind === "rest";
@@ -379,7 +390,8 @@ function renderCalendar() {
     col.innerHTML = `<div class="cal-head">${WD_NAMES[i]}<span><span class="date-num">${fmtMD(iso)}${rest?" 休":""}</span>
       <button class="add" data-day="${iso}" title="新建任务">＋</button></span></div>`;
     const body = document.createElement("div"); body.className = "cal-body";
-    list.filter(t=>t.day===iso).forEach(t => body.appendChild(taskCard(t)));
+    // 区间覆盖当天的任务全部显示（跨周任务本周每天都会出现）
+    list.filter(t => covers(t, iso)).forEach(t => body.appendChild(taskCard(t)));
     col.appendChild(body); wrap.appendChild(col);
   });
   new Sortable(wrap.querySelector(".unscheduled .cal-body"), {group:"cal",animation:150,onEnd:()=>{}});
