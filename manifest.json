@@ -1,0 +1,16 @@
+{
+  "name": "个人工作计划管理",
+  "short_name": "WORKPLAN",
+  "description": "个人工作计划管理工具：任务 / 项目 / 循环任务 / 周报",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    { "src": "./static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

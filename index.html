@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="./manifest.json">
+<title>WORKPLAN.SYS // 个人工作计划管理</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23000'/%3E%3Ctext x='50' y='72' font-size='62' fill='%23fff' text-anchor='middle' font-family='monospace'%3E%3E%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="./static/vendor/fonts/jb-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./static/vendor/fonts/jb-mono-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./static/style.css?v=20261130q">
+<script src="./static/vendor/dayjs.min.js?v=20261130q"></script>
+<script src="./static/vendor/sortable.min.js?v=20261130q"></script>
+<script src="./static/vendor/chart.umd.min.js?v=20261130q"></script>
+<script src="./static/store.js?v=20261130q"></script>
+</head>
+<body>
+<div id="scan-sweep"></div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="logo">WORKPLAN<span class="cursor">_</span><span class="cn" id="typewriter"></span></div>
+    <div class="logo-sub">PERSONAL.TASK.MANAGER v2.0 // LOCAL.DB:SQLITE</div>
+    <nav id="nav">
+      <button class="nav-item active" data-view="kanban">01 任务总表</button>
+      <button class="nav-item" data-view="gantt">02 月时间线</button>
+      <button class="nav-item" data-view="calendar">03 日历视图</button>
+      <button class="nav-item" data-view="workdays">04 工作日表</button>
+      <button class="nav-item" data-view="recurring">05 循环任务</button>
+      <button class="nav-item" data-view="projects">06 项目管理</button>
+      <button class="nav-item" data-view="report">07 周报</button>
+      <button class="nav-item" data-view="stats">08 统计</button>
+      <button class="nav-item" data-view="data">09 数据</button>
+    </nav>
+    <div class="sidebar-footer">
+      <div id="overdue-badge" class="overdue-badge hidden"></div>
+      <div class="storage-hint">数据存储于本地 SQLite<br>单用户免登录</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar" id="week-bar">
+      <div class="week-nav">
+        <button id="week-prev" title="上一周">‹</button>
+        <span id="week-label" class="week-label"></span>
+        <button id="week-next" title="下一周">›</button>
+        <button id="week-today" class="btn-ghost small">回到本周</button>
+      </div>
+      <div class="topbar-right"><span class="today-text" id="today-text"></span>
+        <button class="btn primary" id="btn-save-exit" title="自动下载JSON备份并关闭服务">[SAVE] 保存并关闭</button></div>
+    </div>
+
+    <!-- 看板 -->
+    <section id="view-kanban" class="view">
+      <p class="view-tip">全部任务总表（不按周划分）：拖动卡片到其他列即可更新状态。</p>
+      <div class="filter-row">
+        <div class="project-chips" id="project-chips"></div>
+        <button class="btn primary" id="btn-add-task">＋ 新建任务</button>
+      </div>
+      <div id="overdue-banner" class="overdue-banner hidden"></div>
+      <div class="kanban" id="kanban">
+        <div class="kanban-col" data-status="todo">
+          <div class="col-head"><span class="dot todo"></span>未开始 <span class="count" id="count-todo">0</span></div>
+          <div class="col-body" id="col-todo"></div>
+        </div>
+        <div class="kanban-col" data-status="doing">
+          <div class="col-head"><span class="dot doing"></span>进行中 <span class="count" id="count-doing">0</span></div>
+          <div class="col-body" id="col-doing"></div>
+        </div>
+        <div class="kanban-col" data-status="done">
+          <div class="col-head"><span class="dot done"></span>已完成 <span class="count" id="count-done">0</span></div>
+          <div class="col-body" id="col-done"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 日历 -->
+    <section id="view-calendar" class="view hidden">
+      <div id="today-box"></div>
+      <p class="view-tip">拖动任务卡片到某一天即可安排；拖到「未安排」可取消安排。点击日期列的 ＋ 快速新建任务。灰色日期为休息日（按工作日表）。</p>
+      <div class="calendar-week" id="calendar-week"></div>
+    </section>
+
+    <!-- 月时间线（甘特） -->
+    <section id="view-gantt" class="view hidden">
+      <div class="filter-row">
+        <div class="week-nav">
+          <button id="gantt-prev">‹</button>
+          <span id="gantt-label" class="week-label"></span>
+          <button id="gantt-next">›</button>
+          <button id="gantt-today" class="btn-ghost small">回到本月</button>
+        </div>
+        <span class="hint">任务条 = 安排日期 → 截止日期。亮块=已完成（提前完成的剩余段为虚线框，延期段为斜纹），中灰=进行中到今天，虚线框=计划中，斜纹=晚开始/已逾期；循环任务一行一个模板，各次日期打点：亮块=已完成、中灰=本周进行中、斜纹=到期未完成、虚线框=未进行。点击可编辑。</span>
+      </div>
+      <div class="gantt" id="gantt-wrap"></div>
+    </section>
+
+    <!-- 工作日表 -->
+    <section id="view-workdays" class="view hidden">
+      <div class="filter-row">
+        <span class="view-title">工作日表 · <span id="wd-week-tag"></span></span>
+        <div>
+          <button class="btn" id="btn-wd-prev">◀ 前一周</button>
+          <button class="btn" id="btn-wd-next">后一周 ▶</button>
+        </div>
+      </div>
+      <div class="settings-box">
+        <div class="settings-line">
+          <label>大小周规则：以 <input type="text" id="anchor-week" size="10" placeholder="2026-W48"> 为锚点周，该周是
+            <select id="anchor-type"><option value="big">大周（双休）</option><option value="small">小周（单休，周六上班）</option></select>
+          </label>
+          <button class="btn primary" id="btn-save-anchor">保存规则</button>
+        </div>
+        <div class="settings-line">
+          <button class="btn" id="btn-gen-workdays">>> 按规则生成工作日（前后 3 个月，保留手动标记）</button>
+          <span class="hint">点击日期格子切换「上班 / 休息」，可标记法定节假日与调休；点「↩」恢复自动规则。</span>
+        </div>
+      </div>
+      <div class="workday-grid" id="workday-grid"></div>
+    </section>
+
+    <!-- 循环任务 -->
+    <section id="view-recurring" class="view hidden">
+      <div class="filter-row">
+        <span class="view-title">循环任务模板</span>
+        <button class="btn primary" id="btn-add-recurring">＋ 新建循环任务</button>
+      </div>
+      <p class="view-tip">模板会在未来 3 个月自动生成任务实例；落在休息日的任务按「仅工作日」规则自动顺延到下个工作日。删除某个实例不会让它再次生成；删除模板时可选择保留已生成的任务。</p>
+      <div id="recurring-list" class="recurring-list"></div>
+    </section>
+
+    <!-- 项目 -->
+    <section id="view-projects" class="view hidden">
+      <div class="filter-row">
+        <span class="view-title">项目 / 目标</span>
+        <button class="btn primary" id="btn-add-project">＋ 新建项目</button>
+      </div>
+      <div id="project-list" class="project-list"></div>
+    </section>
+
+    <!-- 周报 -->
+    <section id="view-report" class="view hidden">
+      <div class="filter-row">
+        <span class="view-title">周报草稿 <span id="report-week-tag" class="tag"></span></span>
+        <div>
+          <button class="btn primary" id="btn-gen-report">>> 生成周报草稿</button>
+          <button class="btn" id="btn-save-report">保存</button>
+          <button class="btn" id="btn-copy-report">复制</button>
+          <button class="btn" id="btn-dl-report">下载 .md</button>
+        </div>
+      </div>
+      <p class="view-tip">草稿由本周已完成任务自动汇总生成（含完成率、行动进度、逾期提醒），生成后可自由编辑。</p>
+      <textarea id="report-editor" placeholder="点击「生成周报草稿」，或直接在此撰写……"></textarea>
+      <div class="report-meta" id="report-meta"></div>
+    </section>
+
+    <!-- 统计 -->
+    <section id="view-stats" class="view hidden">
+      <div class="stat-cards" id="stat-cards"></div>
+      <div class="charts">
+        <div class="chart-box"><h3>本周任务状态分布</h3><canvas id="chart-status"></canvas></div>
+        <div class="chart-box"><h3>各项目进度（已完成 / 进行中 / 未开始）</h3><canvas id="chart-projects"></canvas></div>
+      </div>
+    </section>
+
+    <!-- 数据 -->
+    <section id="view-data" class="view hidden">
+      <div class="data-grid">
+        <div class="data-card">
+          <h3>导出备份</h3>
+          <p>导出全部数据（项目 / 任务 / 行动 / 工作日 / 循环模板 / 周报）为 JSON，可用于备份与迁移。</p>
+          <a class="btn" href="/api/export/json">导出 JSON</a>
+          <a class="btn" href="/api/export/csv" style="margin-left:8px">导出 CSV（Excel）</a>
+        </div>
+        <div class="data-card">
+          <h3>导入恢复</h3>
+          <p>选择之前导出的 JSON 文件。<b>注意：导入会覆盖当前全部数据。</b></p>
+          <input type="file" id="import-file" accept=".json">
+          <button class="btn danger" id="btn-import">导入并覆盖</button>
+        </div>
+        <div class="data-card">
+          <h3>合并手机存档</h3>
+          <p>选择手机端导出的 JSON 合并进当前存档：两边都有的记录按<b>更新时间新者为准</b>，手机新增的直接加入，不会覆盖或删除本机其他数据。</p>
+          <input type="file" id="merge-file" accept=".json">
+          <button class="btn" id="btn-merge">选择文件并合并</button>
+          <div id="merge-preview" class="merge-preview hidden"></div>
+        </div>
+        <div class="data-card">
+          <h3>直接备份</h3>
+          <p id="db-path-hint">数据保存在程序目录下的 <code>data/workplan.db</code>，直接复制该文件即可备份。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 循环任务详情弹窗 -->
+<div class="modal-mask hidden" id="rec-detail-modal">
+  <div class="modal">
+    <h3 id="rec-detail-title">循环任务</h3>
+    <div id="rec-detail-list" class="rec-detail-list"></div>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button class="btn" id="btn-rec-detail-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 任务弹窗 -->
+<div class="modal-mask hidden" id="task-modal">
+  <div class="modal modal-wide">
+    <h3 id="task-modal-title">新建任务</h3>
+    <label>标题<input id="f-title" type="text" placeholder="要做什么？"></label>
+    <label>备注<textarea id="f-notes" rows="2" placeholder="补充说明（可选）"></textarea></label>
+    <div class="form-row">
+      <label>所属项目<select id="f-project"></select></label>
+      <label>优先级<select id="f-priority">
+        <option value="0">低</option><option value="1" selected>普通</option>
+        <option value="2">高</option><option value="3">紧急</option>
+      </select></label>
+    </div>
+    <div class="form-row">
+      <label>安排日期<input id="f-day" type="date"></label>
+      <label>截止日期<input id="f-due" type="date"></label>
+    </div>
+    <label>状态<select id="f-status">
+      <option value="todo">待办</option><option value="doing">进行中</option><option value="done">已完成</option>
+    </select></label>
+    <div class="actions-box" id="actions-box">
+      <div class="actions-head">行动拆分 <span id="actions-progress" class="tag"></span></div>
+      <div id="actions-list"></div>
+      <div class="actions-add">
+        <input type="text" id="f-new-action" placeholder="输入一个小行动，回车添加" >
+        <button class="btn small" id="btn-add-action">添加</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn danger hidden" id="btn-task-delete">删除任务</button>
+      <span class="spacer"></span>
+      <button class="btn" id="btn-task-cancel">取消</button>
+      <button class="btn primary" id="btn-task-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 项目弹窗 -->
+<div class="modal-mask hidden" id="project-modal">
+  <div class="modal">
+    <h3 id="project-modal-title">新建项目</h3>
+    <label>项目名称<input id="p-name" type="text" placeholder="项目 / 目标名称"></label>
+    <div class="form-row">
+      <label>开始日期<input id="p-start" type="date"></label>
+      <label>结束日期<input id="p-end" type="date"></label>
+    </div>
+    <label>颜色<input id="p-color" type="color" value="#4f8ef7"></label>
+    <div class="modal-actions">
+      <button class="btn" id="btn-project-cancel">取消</button>
+      <button class="btn primary" id="btn-project-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 循环任务弹窗 -->
+<div class="modal-mask hidden" id="recurring-modal">
+  <div class="modal modal-wide">
+    <h3 id="recurring-modal-title">新建循环任务</h3>
+    <label>任务标题<input id="r-title" type="text" placeholder="例如：每周部门例会对齐"></label>
+    <div class="form-row">
+      <label>所属项目<select id="r-project"></select></label>
+      <label>优先级<select id="r-priority">
+        <option value="0">低</option><option value="1" selected>普通</option>
+        <option value="2">高</option><option value="3">紧急</option>
+      </select></label>
+    </div>
+    <label>循环规则<select id="r-rule">
+      <option value="weekly">每周固定星期几</option>
+      <option value="weekly_last_workday">每周最后一个工作日</option>
+      <option value="every_n_workdays">每隔 N 个工作日</option>
+      <option value="monthly">每月固定日期</option>
+    </select></label>
+    <div id="r-config-weekly" class="rule-config">
+      <label>选择星期几（可多选）</label>
+      <div class="weekday-checks" id="r-weekdays">
+        <label><input type="checkbox" value="1" checked>一</label>
+        <label><input type="checkbox" value="2">二</label>
+        <label><input type="checkbox" value="3" checked>三</label>
+        <label><input type="checkbox" value="4">四</label>
+        <label><input type="checkbox" value="5" checked>五</label>
+        <label><input type="checkbox" value="6">六</label>
+        <label><input type="checkbox" value="7">日</label>
+      </div>
+      <div class="form-row">
+        <label>每隔几周重复一次<input id="r-interval-weeks" type="number" min="1" value="1"></label>
+      </div>
+    </div>
+    <div id="r-config-every" class="rule-config hidden">
+      <label>每隔几个工作日执行一次<input id="r-interval-days" type="number" min="1" value="2"></label>
+    </div>
+    <div id="r-config-monthly" class="rule-config hidden">
+      <label>每月第几天执行（输入 1-28，或填 last 表示最后一个工作日）
+        <input id="r-month-day" type="text" value="1" placeholder="1-28 或 last"></label>
+    </div>
+    <label class="check-line"><input type="checkbox" id="r-only-workdays" checked> 仅工作日执行（落在休息日自动顺延到下个工作日）</label>
+    <div class="form-row">
+      <label>开始日期<input id="r-start" type="date"></label>
+      <label>结束日期（可选）<input id="r-end" type="date"></label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn danger hidden" id="btn-recurring-delete">删除模板</button>
+      <span class="spacer"></span>
+      <button class="btn" id="btn-recurring-cancel">取消</button>
+      <button class="btn primary" id="btn-recurring-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="./static/app.js?v=20261130q"></script>
+</body>
+</html>
