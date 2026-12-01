@@ -450,6 +450,24 @@ code { background: var(--panel-2); padding: 1px 6px; border: 1px solid var(--bor
 }
 .merge-preview b { color: var(--text); }
 
+/* 云存档卡片 */
+.cloud-card { grid-column: 1 / -1; }
+.cloud-row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cloud-row label { flex: 1 1 260px; font-size: 11px; color: var(--text-2); display: flex; flex-direction: column; gap: 5px; }
+.cloud-row input {
+  background: var(--panel-2); border: 1px solid var(--border-strong); color: var(--text);
+  padding: 7px 9px; font-family: inherit; font-size: 12px; border-radius: 2px;
+}
+.cloud-row input:focus { outline: none; border-color: var(--text); }
+.cloud-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.cloud-status { font-size: 11.5px; color: var(--text-2); padding: 6px 0; }
+.cloud-status.error { color: var(--text); background: var(--panel-2); padding: 6px 8px; }
+.cloud-hist { margin-top: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.9;
+  background: var(--panel-2); border: 1px dashed var(--border-strong); color: var(--text-2); }
+.cloud-hist b { color: var(--text); }
+.hist-link { color: var(--text); border-bottom: 1px dotted var(--border-strong); cursor: pointer; }
+.hist-link:hover { background: var(--text); color: var(--panel); }
+
 /* 减少动效偏好 */
 @media (prefers-reduced-motion: reduce) {
   #scan-sweep, body::before, body::after { display: none; }

@@ -3,7 +3,7 @@
    策略：静态资源 stale-while-revalidate（缓存优先、后台更新），API 不拦截。
    版本号与 index.html 资源版本保持一致，升级时更新 CACHE 名即可全量刷新。
    ============================================================ */
-const CACHE = "workplan-pwa-v20261130n";
+const CACHE = "workplan-pwa-v20261201a";
 
 self.addEventListener("install", e => {
   e.waitUntil(
@@ -22,6 +22,7 @@ self.addEventListener("activate", e => {
 
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;      // 跨域请求（如 GitHub 云存档 API）直接放行
   if (url.pathname.includes("/api/")) return;           // 本地模式不发 API，服务器模式不缓存
   if (e.request.method !== "GET") return;
   e.respondWith(

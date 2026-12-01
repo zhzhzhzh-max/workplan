@@ -648,6 +648,55 @@ function downloadFile(name, content, mime="text/markdown") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([content],{type:`${mime};charset=utf-8`})); a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
+
+// ------------------------------------------------------------ 云存档（GitHub Gist）
+function cloudStatus(text, isError) {
+  const el = $("#cloud-status"); if (!el) return;
+  el.textContent = "状态：" + text; el.classList.toggle("error", !!isError);
+}
+function cloudRefreshUI() {
+  const C = window.WorkplanCloud, cfg = C.getCfg();
+  if ($("#cloud-token")) $("#cloud-token").value = cfg.token || "";
+  if ($("#cloud-gist")) $("#cloud-gist").value = cfg.gistId || "";
+  if (C.isConfigured()) {
+    const last = C.getLastSync();
+    cloudStatus("已连接 · Gist " + cfg.gistId.slice(0,8) + "… · 上次同步 " + (last ? last.replace("T"," ").slice(0,19) : "从未"));
+    if ($("#btn-cloud-quick")) $("#btn-cloud-quick").style.display = "";
+  } else {
+    cloudStatus("未配置");
+    if ($("#btn-cloud-quick")) $("#btn-cloud-quick").style.display = "none";
+  }
+}
+async function cloudExportData() { return await api("/api/export/json"); }
+async function cloudDoUpload(quiet) {
+  const C = window.WorkplanCloud;
+  if (!C.isConfigured()) { if (!quiet) toast("请先在「数据」页配置云存档", true); return false; }
+  try {
+    const cfg = C.getCfg(); const data = await cloudExportData();
+    const res = await C.writeGist(cfg.token, cfg.gistId, data);
+    C.setLastSync(res.savedAt); cloudRefreshUI();
+    if (!quiet) toast("已上传到云端 · " + res.savedAt.replace("T"," ").slice(0,19));
+    return true;
+  } catch (e) { if (!quiet) toast("上传失败：" + e.message, true); return false; }
+}
+async function cloudDoCheck() {
+  const C = window.WorkplanCloud;
+  if (!C.isConfigured()) { toast("请先在「数据」页配置云存档", true); return; }
+  try {
+    const cfg = C.getCfg();
+    const remote = await C.readGist(cfg.token, cfg.gistId);
+    const last = C.getLastSync();
+    if (!remote.savedAt) { cloudStatus("云端存档缺少时间戳", true); toast("云端存档缺少时间戳", true); return; }
+    if (remote.savedAt === last) { cloudStatus("已是最新（" + remote.savedAt.replace("T"," ").slice(0,19) + "）"); toast("已是最新版本"); return; }
+    // 云端较新 → 提示恢复
+    const when = remote.savedAt.replace("T"," ").slice(0,19);
+    if (confirm("云端有更新的存档（" + when + "），是否下载并覆盖当前数据？\n当前未备份的改动将丢失。")) {
+      await api("/api/import", { method:"POST", body: JSON.stringify(remote.data) });
+      C.setLastSync(remote.savedAt); await loadAll(); cloudRefreshUI();
+      toast("已从云端恢复：" + when);
+    }
+  } catch (e) { cloudStatus("检查失败：" + e.message, true); toast("检查失败：" + e.message, true); }
+}
 async function loadStats() {
   const s = await api(`/api/stats?week=${state.week}`);
   const cards = [
@@ -775,18 +824,21 @@ function bindEvents() {
   };
   $("#btn-copy-report").onclick = async () => { await navigator.clipboard.writeText($("#report-editor").value); toast("已复制"); };
   $("#btn-dl-report").onclick = () => downloadFile(`周报-${state.week}.md`,$("#report-editor").value);
-  // 保存并关闭：自动下载备份 → 关闭服务（本地模式仅下载备份）
+  // 保存并关闭：自动上传云端 → 下载备份 → 关闭服务（本地模式仅上传+下载）
   $("#btn-save-exit").onclick = async () => {
     const local = RUN_MODE === "local";
-    if (!confirm(local ? "将下载一份 JSON 备份文件到浏览器下载目录。确定？" : "将自动下载一份 JSON 备份文件，然后关闭服务。确定？")) return;
+    const cloudOn = window.WorkplanCloud.isConfigured();
+    const msg = (cloudOn ? "将自动上传云端存档、" : "") + "下载一份 JSON 备份文件" + (local ? "到浏览器下载目录" : "，然后关闭服务") + "。确定？";
+    if (!confirm(msg)) return;
     try {
+      if (cloudOn) await cloudDoUpload(true); // 上传失败不阻断本地备份
       const data = await api("/api/export/json");
       downloadFile(`workplan备份-${todayISO()}.json`, JSON.stringify(data, null, 2), "application/json");
-      if (local) { toast("备份已下载到浏览器下载目录"); return; }
+      if (local) { toast("备份已下载" + (cloudOn ? "，云端已同步" : "")); return; }
       await api("/api/shutdown", {method:"POST"});
       document.body.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:inherit">
         <div style="text-align:center"><h2>[OK] 已保存并关闭服务</h2>
-        <p style="color:#6b7688">数据已实时写入本地数据库，备份文件已下载。<br>现在可以安全关闭命令行窗口。</p></div></div>`;
+        <p style="color:#6b7688">数据已实时写入本地数据库${cloudOn ? "并上传云端" : ""}，备份文件已下载。<br>现在可以安全关闭命令行窗口。</p></div></div>`;
     } catch(e) { toast(e.message, true); }
   };
   // 数据导入
@@ -830,6 +882,69 @@ function bindEvents() {
       };
     } catch(e) { toast(e.message,true); }
   };
+  // ---- 云存档按钮 ----
+  $("#cloud-init").onclick = async () => {
+    const C = window.WorkplanCloud;
+    const token = $("#cloud-token").value.trim(), gistId = $("#cloud-gist").value.trim();
+    if (!token) { toast("请先填写访问令牌 Token", true); return; }
+    try {
+      cloudStatus("正在验证令牌…");
+      await C.verifyToken(token);
+      let finalId = gistId;
+      if (!finalId) {
+        cloudStatus("正在创建云端存档…");
+        const data = await cloudExportData();
+        const created = await C.createGist(token, data);
+        finalId = created.gistId; $("#cloud-gist").value = finalId;
+      } else {
+        // 已有 Gist：校验能否读取
+        await C.readGist(token, finalId);
+      }
+      C.setCfg(token, finalId);
+      // 初始化后把云端时间记为基线，避免误提示"云端更新"
+      const remote = await C.readGist(token, finalId);
+      C.setLastSync(remote.savedAt);
+      cloudRefreshUI(); toast("云存档已配置");
+    } catch(e) { cloudStatus("配置失败：" + e.message, true); toast("配置失败：" + e.message, true); }
+  };
+  $("#cloud-upload").onclick = () => cloudDoUpload(false);
+  $("#btn-cloud-quick").onclick = () => cloudDoUpload(false);
+  $("#cloud-check").onclick = () => cloudDoCheck();
+  $("#cloud-download").onclick = async () => {
+    const C = window.WorkplanCloud;
+    if (!C.isConfigured()) { toast("请先配置云存档", true); return; }
+    try {
+      const cfg = C.getCfg(); const remote = await C.readGist(cfg.token, cfg.gistId);
+      if (!confirm("将用云端存档（" + (remote.savedAt||"未知时间").replace("T"," ").slice(0,19) + "）覆盖当前全部数据，确定？")) return;
+      await api("/api/import", { method:"POST", body: JSON.stringify(remote.data) });
+      C.setLastSync(remote.savedAt); await loadAll(); cloudRefreshUI(); toast("已从云端恢复");
+    } catch(e) { toast("恢复失败：" + e.message, true); }
+  };
+  $("#cloud-history").onclick = async () => {
+    const C = window.WorkplanCloud, box = $("#cloud-hist-list");
+    if (!C.isConfigured()) { toast("请先配置云存档", true); return; }
+    try {
+      const cfg = C.getCfg(); cloudStatus("正在读取历史版本…");
+      const list = await C.listHistory(cfg.token, cfg.gistId);
+      box.classList.remove("hidden");
+      box.innerHTML = "<b>[HISTORY] 历史版本（点时间戳可恢复）</b><br>" +
+        (list.length ? list.map((h,i) => `${String(i+1).padStart(2,"0")}. <a href="javascript:void(0)" data-sha="${esc(h.sha)}" class="hist-link">${esc(h.at.replace("T"," ").slice(0,19))}</a> ${esc(h.message||"")}`).join("<br>") : "（暂无历史）");
+      box.querySelectorAll(".hist-link").forEach(a => a.onclick = async () => {
+        const sha = a.dataset.sha;
+        if (!confirm("恢复到该历史版本？当前数据将被覆盖。")) return;
+        try {
+          const data = await C.readVersion(cfg.token, cfg.gistId, sha);
+          await api("/api/import", { method:"POST", body: JSON.stringify(data) });
+          await loadAll(); toast("已恢复到历史版本");
+        } catch(e) { toast("恢复失败：" + e.message, true); }
+      });
+      cloudStatus("共 " + list.length + " 个历史版本");
+    } catch(e) { cloudStatus("读取历史失败：" + e.message, true); toast("读取历史失败：" + e.message, true); }
+  };
+  $("#cloud-clear").onclick = () => {
+    if (!confirm("清除本机云存档配置？不会删除 GitHub 上的存档。")) return;
+    window.WorkplanCloud.clearCfg(); cloudRefreshUI(); toast("已清除本机云配置");
+  };
 }
 bindEvents(); setupKanbanDnD();
 detectMode().then(async () => {
@@ -837,6 +952,7 @@ detectMode().then(async () => {
     const hint = $("#db-path-hint");
     if (hint) hint.innerHTML = "<b>本地模式</b>：数据保存在本设备浏览器的 IndexedDB 中，实时写入。请定期「导出 JSON」备份——清除浏览器数据会丢失存档。";
   }
+  if (window.WorkplanCloud) cloudRefreshUI();
   return loadAll();
 }).catch(e => {
   document.body.insertAdjacentHTML("beforeend", `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#f4f6fa;z-index:999">
