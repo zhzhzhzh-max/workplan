@@ -15,33 +15,43 @@ const STATUS_SET = ["todo", "doing", "done"];
 const STATUS_CN = { todo: "待办", doing: "进行中", done: "已完成" };
 
 let _db = null;
+function ensureStores(db) {
+  if (!db.objectStoreNames.contains("settings"))
+    db.createObjectStore("settings", { keyPath: "key" });
+  if (!db.objectStoreNames.contains("workdays"))
+    db.createObjectStore("workdays", { keyPath: "day" });
+  if (!db.objectStoreNames.contains("projects"))
+    db.createObjectStore("projects", { keyPath: "id", autoIncrement: true });
+  if (!db.objectStoreNames.contains("recurring_tasks"))
+    db.createObjectStore("recurring_tasks", { keyPath: "id", autoIncrement: true });
+  if (!db.objectStoreNames.contains("recurring_skips"))
+    db.createObjectStore("recurring_skips", { keyPath: ["recurring_id", "source_day"] });
+  if (!db.objectStoreNames.contains("tasks"))
+    db.createObjectStore("tasks", { keyPath: "id", autoIncrement: true });
+  if (!db.objectStoreNames.contains("task_actions"))
+    db.createObjectStore("task_actions", { keyPath: "id", autoIncrement: true });
+  if (!db.objectStoreNames.contains("reports"))
+    db.createObjectStore("reports", { keyPath: "week" });
+  if (!db.objectStoreNames.contains("overtime_logs"))
+    db.createObjectStore("overtime_logs", { keyPath: "day" });
+}
 function idb() {
   if (_db) return Promise.resolve(_db);
   return new Promise((res, rej) => {
     const req = indexedDB.open(DB_NAME, DB_VER);
-    req.onupgradeneeded = e => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains("settings"))
-        db.createObjectStore("settings", { keyPath: "key" });
-      if (!db.objectStoreNames.contains("workdays"))
-        db.createObjectStore("workdays", { keyPath: "day" });
-      if (!db.objectStoreNames.contains("projects"))
-        db.createObjectStore("projects", { keyPath: "id", autoIncrement: true });
-      if (!db.objectStoreNames.contains("recurring_tasks"))
-        db.createObjectStore("recurring_tasks", { keyPath: "id", autoIncrement: true });
-      if (!db.objectStoreNames.contains("recurring_skips"))
-        db.createObjectStore("recurring_skips", { keyPath: ["recurring_id", "source_day"] });
-      if (!db.objectStoreNames.contains("tasks"))
-        db.createObjectStore("tasks", { keyPath: "id", autoIncrement: true });
-      if (!db.objectStoreNames.contains("task_actions"))
-        db.createObjectStore("task_actions", { keyPath: "id", autoIncrement: true });
-      if (!db.objectStoreNames.contains("reports"))
-        db.createObjectStore("reports", { keyPath: "week" });
-      if (!db.objectStoreNames.contains("overtime_logs"))
-        db.createObjectStore("overtime_logs", { keyPath: "day" });
-    };
+    req.onupgradeneeded = e => ensureStores(e.target.result);
     req.onsuccess = () => { _db = req.result; res(_db); };
-    req.onerror = () => rej(req.error);
+    req.onerror = () => {
+      // 版本冲突（如旧代码请求 v1 但库已是 v2）时，用当前版本打开，避免卡死
+      const err = req.error && req.error.name;
+      if (err === "VersionError") {
+        const plain = indexedDB.open(DB_NAME);
+        plain.onsuccess = () => { _db = plain.result; res(_db); };
+        plain.onerror = () => rej(plain.error);
+      } else {
+        rej(req.error);
+      }
+    };
   });
 }
 

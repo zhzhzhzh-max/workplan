@@ -1061,7 +1061,11 @@ detectMode().then(async () => {
   if (window.WorkplanCloud) cloudRefreshUI();
   return loadAll();
 }).catch(e => {
+  const isLocal = typeof RUN_MODE !== "undefined" && RUN_MODE === "local";
+  const tip = isLocal
+    ? "请下拉刷新或清除本页缓存后重试（浏览器数据不会被删除）。"
+    : "请确认后端服务已启动。";
   document.body.insertAdjacentHTML("beforeend", `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#f4f6fa;z-index:999">
     <div style="background:#fff;padding:30px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.15);max-width:420px">
-      <h3 style="margin-bottom:10px">加载失败</h3><p style="color:#6b7688">${esc(e.message)}。请确认后端服务已启动。</p></div></div>`);
+      <h3 style="margin-bottom:10px">加载失败</h3><p style="color:#6b7688">${esc(e.message)}。${esc(tip)}</p></div></div>`);
 });
