@@ -7,9 +7,9 @@
    模式探测：/api/settings 可达 → 走服务器；否则全部请求走 localApi()。
    ========================================================================== */
 const DB_NAME = "workplan";
-const DB_VER = 1;
+const DB_VER = 2;
 const STORES = ["settings", "workdays", "projects", "recurring_tasks",
-  "recurring_skips", "tasks", "task_actions", "reports"];
+  "recurring_skips", "tasks", "task_actions", "reports", "overtime_logs"];
 const RULE_TYPES = ["weekly", "every_n_workdays", "monthly", "weekly_last_workday"];
 const STATUS_SET = ["todo", "doing", "done"];
 const STATUS_CN = { todo: "待办", doing: "进行中", done: "已完成" };
@@ -37,6 +37,8 @@ function idb() {
         db.createObjectStore("task_actions", { keyPath: "id", autoIncrement: true });
       if (!db.objectStoreNames.contains("reports"))
         db.createObjectStore("reports", { keyPath: "week" });
+      if (!db.objectStoreNames.contains("overtime_logs"))
+        db.createObjectStore("overtime_logs", { keyPath: "day" });
     };
     req.onsuccess = () => { _db = req.result; res(_db); };
     req.onerror = () => rej(req.error);
@@ -682,6 +684,113 @@ async function localApi(path, opt = {}) {
                  projects: prows });
   }
 
+  // 某天所在周的最后一个工作日（按工作日表，可能跨月）；按周缓存
+  async function weekLastWorkday(dayStr, cache) {
+    const d = parseD(dayStr);
+    const monday = fmtDate(addDays(d, -((d.getDay() + 6) % 7)));
+    if (!(monday in cache)) {
+      let last = null;
+      for (let i = 0; i < 7; i++) {
+        const x = fmtDate(addDays(parseD(monday), i));
+        if (await dayKind(x) === "work") last = x;
+      }
+      cache[monday] = last || dayStr;
+    }
+    return cache[monday];
+  }
+
+  /* ---- overtime（加班统计）---- */
+  if (seg[0] === "overtime" && seg.length === 1 && method === "GET") {
+    const month = qs.get("month") || todayISO().slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) return jerr("无效的月份格式");
+    const [y, mo] = month.split("-").map(Number);
+    const mstart = fmtDate(new Date(y, mo - 1, 1));
+    const mend = fmtDate(new Date(y, mo, 0));
+    const logs = (await sAll("overtime_logs"))
+      .filter(x => x.day >= mstart && x.day <= mend).sort((a, b) => a.day < b.day ? -1 : 1);
+    const targetRow = await getSetting("ot_target_" + month);
+    const target = parseFloat(targetRow || 0) || 0;
+    // 不加班规则：每周最后一个工作日 + 每周固定星期几（Mon=0..Sun=6）
+    const skipLast = (await getSetting("ot_skip_last_workday", "1")) !== "0";
+    const skipWdNum = parseInt(await getSetting("ot_skip_weekday", "2"), 10);
+    const skipWd = isNaN(skipWdNum) ? null : skipWdNum;
+    const today = todayISO();
+    const cur = mstart > today ? mstart : today;
+    let workdaysLeft = 0, workdaysTotal = 0, otDaysLeft = 0;
+    const lastCache = {};
+    for (let d = parseD(mstart); fmtDate(d) <= mend; d = addDays(d, 1)) {
+      const iso = fmtDate(d);
+      if (await dayKind(iso) === "work") {
+        workdaysTotal++;
+        if (iso >= cur) {
+          workdaysLeft++;
+          const isLast = skipLast && (await weekLastWorkday(iso, lastCache)) === iso;
+          const wd = (d.getDay() + 6) % 7;
+          const isFixed = skipWd !== null && wd === skipWd;
+          if (!(isLast || isFixed)) otDaysLeft++;
+        }
+      }
+    }
+    const logged = Math.round(logs.reduce((s, x) => s + (parseFloat(x.hours) || 0), 0) * 100) / 100;
+    const remain = Math.round(Math.max(0, target - logged) * 100) / 100;
+    const achieved = target > 0 && logged >= target;
+    const perDay = remain > 0 && otDaysLeft > 0 ? Math.round(remain / otDaysLeft * 100) / 100 : 0;
+    const perDayRounded = perDay > 0 ? Math.ceil(perDay * 2) / 2 : 0;
+    return jok({ month, target, logged, remain, workdays_total: workdaysTotal,
+                 workdays_left: workdaysLeft, ot_days_left: otDaysLeft,
+                 skip_last_workday: skipLast, skip_weekday: skipWd,
+                 per_day: perDay, per_day_rounded: perDayRounded,
+                 achieved, target_set: !!targetRow, logs });
+  }
+  if (seg[0] === "overtime" && seg.length === 1 && method === "POST") {
+    const day = (body.day || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return jerr("无效的日期");
+    const hours = parseFloat(body.hours);
+    if (isNaN(hours) || hours <= 0 || hours > 24) return jerr("加班时长应在 0 到 24 小时之间");
+    const old = await sGet("overtime_logs", day);
+    const rec = { id: old ? old.id : await nextId("overtime_logs"), day, hours,
+                  note: (body.note || "").slice(0, 200),
+                  created_at: old ? old.created_at : nowTS(), updated_at: nowTS() };
+    await sPut("overtime_logs", rec);
+    return jok(rec);
+  }
+  if (seg[0] === "overtime" && seg[1] === "target" && method === "PUT") {
+    const month = (body.month || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) return jerr("无效的月份格式");
+    const hours = parseFloat(body.hours);
+    if (isNaN(hours) || hours < 0 || hours > 1000) return jerr("目标时长应在 0 到 1000 小时之间");
+    const key = "ot_target_" + month;
+    if (hours <= 0) await sDel("settings", key);
+    else await setSetting(key, String(hours));
+    return jok({ ok: true, month, target: hours });
+  }
+  if (seg[0] === "overtime" && seg[1] === "rules") {
+    if (method === "GET") {
+      const skipLast = (await getSetting("ot_skip_last_workday", "1")) !== "0";
+      const raw = await getSetting("ot_skip_weekday", "2");
+      const wd = parseInt(raw, 10);
+      return jok({ skip_last_workday: skipLast, skip_weekday: isNaN(wd) ? null : wd });
+    }
+    if (method === "PUT") {
+      const skipLast = body.skip_last_workday !== false;
+      let raw = body.skip_weekday;
+      if (raw === null || raw === undefined || raw === "" || raw === "none") raw = "none";
+      else {
+        const wd = parseInt(raw, 10);
+        if (isNaN(wd) || wd < 0 || wd > 6) return jerr("skip_weekday 应为 0-6 或 null");
+        raw = String(wd);
+      }
+      await setSetting("ot_skip_last_workday", skipLast ? "1" : "0");
+      await setSetting("ot_skip_weekday", raw);
+      return jok({ ok: true, skip_last_workday: skipLast,
+                   skip_weekday: raw === "none" ? null : parseInt(raw, 10) });
+    }
+  }
+  if (seg[0] === "overtime" && seg.length === 2 && method === "DELETE") {
+    await sDel("overtime_logs", seg[1]);
+    return jok({ ok: true });
+  }
+
   /* ---- export / import / merge ---- */
   if (seg[0] === "export" && seg[1] === "json" && method === "GET") {
     const skips = await sAll("recurring_skips");
@@ -692,6 +801,7 @@ async function localApi(path, opt = {}) {
       workdays: (await sAll("workdays")).filter(w => w.source === "manual"),
       recurring_tasks: await sAll("recurring_tasks"),
       recurring_skips: skips,
+      overtime_logs: await sAll("overtime_logs"),
       settings: await sAll("settings"),
       reports: await sAll("reports"),
     });
@@ -699,7 +809,7 @@ async function localApi(path, opt = {}) {
   if (seg[0] === "import" && seg.length === 1 && method === "POST") {
     if (!Array.isArray(body.tasks)) return jerr("导入文件格式不正确，需包含 tasks 数组");
     for (const s of ["task_actions", "tasks", "reports", "recurring_skips", "recurring_tasks",
-                     "workdays", "projects", "settings"])
+                     "workdays", "projects", "settings", "overtime_logs"])
       await sClear(s);
     const put = (store, cols, rows) => Promise.all((rows || []).map(async row => {
       const o = {}; cols.forEach(c => o[c] = row[c] !== undefined ? row[c] : null);
@@ -716,6 +826,7 @@ async function localApi(path, opt = {}) {
                                   "rule_config", "start_date", "end_date", "active",
                                   "created_at", "updated_at"], body.recurring_tasks);
     await put("reports", ["week", "content", "generated_at", "updated_at"], body.reports);
+    await put("overtime_logs", ["id", "day", "hours", "note", "created_at", "updated_at"], body.overtime_logs);
     await put("settings", ["key", "value"], body.settings);
     for (const s of (body.recurring_skips || []))
       await sPut("recurring_skips", { recurring_id: s.recurring_id, source_day: s.source_day });
@@ -726,7 +837,7 @@ async function localApi(path, opt = {}) {
     const data = body.data && typeof body.data === "object" ? body.data : body;
     if (!Array.isArray(data.tasks)) return jerr("合并文件格式不正确，需包含 tasks 数组");
     const dry = !!body.dry_run;
-    const st = { add: {}, update: {}, skip: {}, workdays: 0, skips: 0, reports: 0, update_items: [] };
+    const st = { add: {}, update: {}, skip: {}, workdays: 0, skips: 0, reports: 0, overtime: 0, update_items: [] };
     // 合并期间不自动刷新 updated_at（与后端 DROP TRIGGER 对应）：
     // 写入时统一显式携带 updated_at。
     const remaps = {};
@@ -794,6 +905,20 @@ async function localApi(path, opt = {}) {
       else if (iu && (!local.updated_at || String(iu) > String(local.updated_at))) {
         await sPut("reports", { week: r.week, content: r.content || "", generated_at: r.generated_at, updated_at: iu });
         st.reports++;
+      }
+    }
+    // 加班记录：按 day 唯一，updated_at 新者胜
+    for (const o of (data.overtime_logs || [])) {
+      if (!o.day) continue;
+      const local = await sGet("overtime_logs", o.day);
+      const iu = o.updated_at || o.created_at;
+      if (!local) {
+        await sPut("overtime_logs", { id: o.id, day: o.day, hours: o.hours || 0, note: o.note || "",
+                                       created_at: o.created_at || iu, updated_at: iu });
+        st.overtime++;
+      } else if (iu && (!local.updated_at || String(iu) > String(local.updated_at))) {
+        await sPut("overtime_logs", { ...local, hours: o.hours || 0, note: o.note || "", updated_at: iu });
+        st.overtime++;
       }
     }
     if (dry) return jok({ ok: true, dry_run: true, ...st });

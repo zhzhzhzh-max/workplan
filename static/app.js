@@ -733,6 +733,69 @@ async function loadStats() {
       {label:"进行中",data:projs.map(p=>p.doing||0),backgroundColor:"#999"},
       {label:"未开始",data:projs.map(p=>p.total-(p.done||0)-(p.doing||0)),backgroundColor:"#333"}],borderColor:"#000",borderWidth:1},
     options:{responsive:true,scales:{x:{stacked:true},y:{stacked:true,ticks:{precision:0}}},plugins:{legend:{position:"bottom"}}}});
+  await loadOvertime();
+}
+
+// ------------------------------------------------------------ 加班统计
+function otMonthShift(month, delta) {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+async function loadOvertime() {
+  const monthEl = $("#ot-month");
+  if (monthEl && !monthEl.value) monthEl.value = todayISO().slice(0, 7);
+  const month = monthEl ? monthEl.value : todayISO().slice(0, 7);
+  let o;
+  try { o = await api(`/api/overtime?month=${month}`); }
+  catch (e) { return; }
+  // 不加班规则控件
+  const skipLastEl = $("#ot-skip-last"), skipWdEl = $("#ot-skip-weekday");
+  if (skipLastEl) skipLastEl.checked = !!o.skip_last_workday;
+  if (skipWdEl) skipWdEl.value = (o.skip_weekday === null || o.skip_weekday === undefined) ? "none" : String(o.skip_weekday);
+  const wdNames = "一二三四五六日";
+  const ruleBits = [];
+  if (o.skip_last_workday) ruleBits.push("每周最后一个工作日");
+  if (o.skip_weekday !== null && o.skip_weekday !== undefined) ruleBits.push("周" + wdNames[o.skip_weekday]);
+  const hintEl = $("#ot-rule-hint");
+  if (hintEl) hintEl.textContent = ruleBits.length
+    ? `不加班日：${ruleBits.join("、")}（已从可加班日中扣除 ${o.workdays_left - o.ot_days_left} 天）`
+    : "未设置不加班日，所有工作日都计入可加班日";
+  // 汇总卡片
+  const prog = o.target > 0 ? Math.min(100, Math.round(o.logged / o.target * 100)) : 0;
+  const summary = $("#ot-summary");
+  if (summary) {
+    const done = o.achieved ? "已达标" : (o.target_set ? "进行中" : "未设目标");
+    const advice = o.target_set && !o.achieved
+      ? (o.ot_days_left > 0
+          ? `按剩余 ${o.ot_days_left} 个可加班日${ruleBits.length?"（已扣 "+ruleBits.join("、")+"）":""}，日均需 ${o.per_day}h（取 ${o.per_day_rounded}h）`
+          : "本月已无可加班日，建议尽快达标")
+      : "";
+    summary.innerHTML = `
+      <div class="ot-card"><div class="ot-num">${o.logged}h</div><div class="ot-lbl">已加班</div></div>
+      <div class="ot-card"><div class="ot-num">${o.target || "—"}h</div><div class="ot-lbl">目标</div></div>
+      <div class="ot-card ${o.achieved?"ok":""}"><div class="ot-num">${o.target_set?o.remain+"h":"—"}</div><div class="ot-lbl">还差</div></div>
+      <div class="ot-card"><div class="ot-num">${o.workdays_left}</div><div class="ot-lbl">剩余工作日</div></div>
+      <div class="ot-card"><div class="ot-num">${o.ot_days_left}</div><div class="ot-lbl">可加班日</div></div>
+      <div class="ot-card hi"><div class="ot-num">${o.target_set&&!o.achieved?o.per_day_rounded+"h":"—"}</div><div class="ot-lbl">每天建议加班</div></div>
+      <div class="ot-progress"><div class="ot-bar"><div style="width:${prog}%"></div></div>
+        <div class="ot-prog-lbl">${done}${o.target>0?` · 完成 ${prog}%`:""}${advice?` · ${advice}`:""}</div></div>`;
+  }
+  const targetEl = $("#ot-target");
+  if (targetEl) targetEl.value = o.target_set ? o.target : "";
+  // 记录表
+  const rows = $("#ot-rows");
+  if (rows) {
+    rows.innerHTML = o.logs.length ? o.logs.map(x => `<div class="ot-row" data-day="${x.day}">
+        <span>${x.day.slice(5)}</span><span>${x.hours}h</span><span class="ot-note">${esc(x.note||"")}</span>
+        <span><button class="btn ot-del" data-day="${x.day}" title="删除">×</button></span></div>`).join("")
+      : `<div class="ot-empty">本月暂无加班记录</div>`;
+    $$(".ot-del").forEach(b => b.onclick = async () => {
+      if (!confirm(`删除 ${b.dataset.day} 的加班记录？`)) return;
+      try { await api(`/api/overtime/${b.dataset.day}`,{method:"DELETE"}); await loadOvertime(); toast("已删除"); }
+      catch (e) { toast(e.message,true); }
+    });
+  }
 }
 
 // ------------------------------------------------------------ 数据加载与视图
@@ -957,6 +1020,37 @@ function bindEvents() {
     if (!confirm("清除本机云存档配置？不会删除 GitHub 上的存档。")) return;
     window.WorkplanCloud.clearCfg(); cloudRefreshUI(); toast("已清除本机云配置");
   };
+
+  // 加班统计
+  if ($("#ot-month")) {
+    $("#ot-month").value = todayISO().slice(0, 7);
+    $("#ot-new-day").value = todayISO();
+    $("#ot-prev").onclick = async () => { $("#ot-month").value = otMonthShift($("#ot-month").value, -1); await loadOvertime(); };
+    $("#ot-next").onclick = async () => { $("#ot-month").value = otMonthShift($("#ot-month").value, 1); await loadOvertime(); };
+    $("#ot-month").onchange = () => loadOvertime();
+    $("#ot-save-rules").onclick = async () => {
+      const skipLast = $("#ot-skip-last").checked;
+      const wdVal = $("#ot-skip-weekday").value;
+      try { await api("/api/overtime/rules", { method: "PUT",
+        body: JSON.stringify({ skip_last_workday: skipLast, skip_weekday: wdVal === "none" ? null : Number(wdVal) }) });
+        await loadOvertime(); toast("加班规则已保存"); }
+      catch (e) { toast(e.message, true); }
+    };
+    $("#ot-save-target").onclick = async () => {
+      const hours = parseFloat($("#ot-target").value);
+      if (!isNaN(hours) && hours < 0) { toast("目标不能为负", true); return; }
+      try { await api("/api/overtime/target",{method:"PUT",body:JSON.stringify({month:$("#ot-month").value,hours:isNaN(hours)?0:hours})}); await loadOvertime(); toast(hours>0?"目标已保存":"已清除本月目标"); }
+      catch(e){ toast(e.message,true); }
+    };
+    $("#ot-add").onclick = async () => {
+      const day = $("#ot-new-day").value, hours = parseFloat($("#ot-new-hours").value);
+      if (!day) { toast("请选择日期", true); return; }
+      if (isNaN(hours) || hours <= 0) { toast("请输入加班时长", true); return; }
+      try { await api("/api/overtime",{method:"POST",body:JSON.stringify({day,hours,note:$("#ot-new-note").value.trim()})});
+        $("#ot-new-hours").value=""; $("#ot-new-note").value=""; await loadOvertime(); toast("加班已记录"); }
+      catch(e){ toast(e.message,true); }
+    };
+  }
 }
 bindEvents(); setupKanbanDnD();
 detectMode().then(async () => {

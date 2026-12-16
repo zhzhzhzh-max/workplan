@@ -9,12 +9,12 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23000'/%3E%3Ctext x='50' y='72' font-size='62' fill='%23fff' text-anchor='middle' font-family='monospace'%3E%3E%3C/text%3E%3C/svg%3E">
 <link rel="preload" href="./static/vendor/fonts/jb-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./static/vendor/fonts/jb-mono-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./static/style.css?v=20261201b">
-<script src="./static/vendor/dayjs.min.js?v=20261201b"></script>
-<script src="./static/vendor/sortable.min.js?v=20261201b"></script>
-<script src="./static/vendor/chart.umd.min.js?v=20261201b"></script>
-<script src="./static/store.js?v=20261201b"></script>
-<script src="./static/cloud.js?v=20261201b"></script>
+<link rel="stylesheet" href="./static/style.css?v=20261216a">
+<script src="./static/vendor/dayjs.min.js?v=20261216a"></script>
+<script src="./static/vendor/sortable.min.js?v=20261216a"></script>
+<script src="./static/vendor/chart.umd.min.js?v=20261216a"></script>
+<script src="./static/store.js?v=20261216a"></script>
+<script src="./static/cloud.js?v=20261216a"></script>
 </head>
 <body>
 <div id="scan-sweep"></div>
@@ -162,6 +162,51 @@
       <div class="charts">
         <div class="chart-box"><h3>本周任务状态分布</h3><canvas id="chart-status"></canvas></div>
         <div class="chart-box"><h3>各项目进度（已完成 / 进行中 / 未开始）</h3><canvas id="chart-projects"></canvas></div>
+      </div>
+
+      <!-- 加班统计 -->
+      <div class="ot-section">
+        <div class="ot-head">
+          <h3>[OT] 加班统计</h3>
+          <div class="ot-month-nav">
+            <button class="btn" id="ot-prev" title="上个月">‹</button>
+            <input type="month" id="ot-month">
+            <button class="btn" id="ot-next" title="下个月">›</button>
+          </div>
+        </div>
+        <div class="ot-summary" id="ot-summary"></div>
+        <div class="ot-target-row">
+          <label for="ot-target">本月加班目标（小时）</label>
+          <input type="number" id="ot-target" step="0.5" min="0" placeholder="未设置">
+          <button class="btn primary" id="ot-save-target">[SET] 保存目标</button>
+        </div>
+        <div class="ot-rule-row">
+          <label class="ot-rule"><input type="checkbox" id="ot-skip-last"> 每周最后一个工作日不加班</label>
+          <label class="ot-rule" for="ot-skip-weekday">每周固定不加班日
+            <select id="ot-skip-weekday">
+              <option value="none">不设置</option>
+              <option value="0">周一</option>
+              <option value="1">周二</option>
+              <option value="2">周三</option>
+              <option value="3">周四</option>
+              <option value="4">周五</option>
+              <option value="5">周六</option>
+              <option value="6">周日</option>
+            </select>
+          </label>
+          <button class="btn primary" id="ot-save-rules">[SET] 保存规则</button>
+        </div>
+        <div class="ot-rule-hint" id="ot-rule-hint"></div>
+        <div class="ot-table-wrap">
+          <div class="ot-table-head"><span>日期</span><span>时长(h)</span><span>备注</span><span>操作</span></div>
+          <div id="ot-rows"></div>
+          <div class="ot-add-row">
+            <input type="date" id="ot-new-day">
+            <input type="number" id="ot-new-hours" step="0.5" min="0.5" placeholder="时长">
+            <input type="text" id="ot-new-note" placeholder="备注（可选）">
+            <button class="btn primary" id="ot-add">[+] 记录</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -335,6 +380,6 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="./static/app.js?v=20261201b"></script>
+<script src="./static/app.js?v=20261216a"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
    策略：静态资源 stale-while-revalidate（缓存优先、后台更新），API 不拦截。
    版本号与 index.html 资源版本保持一致，升级时更新 CACHE 名即可全量刷新。
    ============================================================ */
-const CACHE = "workplan-pwa-v20261201b";
+const CACHE = "workplan-pwa-v20261216a";
 
 self.addEventListener("install", e => {
   e.waitUntil(
@@ -25,15 +25,16 @@ self.addEventListener("fetch", e => {
   if (url.origin !== self.location.origin) return;      // 跨域请求（如 GitHub 云存档 API）直接放行
   if (url.pathname.includes("/api/")) return;           // 本地模式不发 API，服务器模式不缓存
   if (e.request.method !== "GET") return;
+  // 网络优先：在线时总拿服务器最新文件（保证代码更新刷新一次即生效），断网才回退缓存
   e.respondWith(
-    caches.open(CACHE).then(async cache => {
-      const cached = await cache.match(e.request);
-      const net = fetch(e.request).then(res => {
-        if (res && res.ok) cache.put(e.request, res.clone());
-        return res;
-      }).catch(() => null);
-      const fresh = await net;
-      return cached || fresh || cache.match("./index.html");
-    })
+    fetch(e.request).then(res => {
+      if (res && res.ok) {
+        const hit = res.clone();
+        caches.open(CACHE).then(c => c.put(e.request, hit));
+      }
+      return res;
+    }).catch(() =>
+      caches.match(e.request).then(cached => cached || caches.match("./index.html"))
+    )
   );
 });

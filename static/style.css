@@ -468,6 +468,49 @@ code { background: var(--panel-2); padding: 1px 6px; border: 1px solid var(--bor
 .hist-link { color: var(--text); border-bottom: 1px dotted var(--border-strong); cursor: pointer; }
 .hist-link:hover { background: var(--text); color: var(--panel); }
 
+/* ---- 加班统计 ---- */
+.ot-section { margin-top: 26px; border-top: 1px solid var(--border-strong); padding-top: 20px; }
+.ot-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.ot-head h3 { font-family: "Press Start 2P", monospace; font-size: 13px; letter-spacing: 1px; margin: 0; }
+.ot-month-nav { display: flex; align-items: center; gap: 8px; }
+.ot-month-nav input { width: 150px; }
+.ot-month-nav .btn { padding: 4px 12px; }
+.ot-summary { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
+.ot-card { background: var(--panel); border: 1px solid var(--border); padding: 14px 10px; text-align: center; }
+.ot-card.hi { outline: 1px solid var(--text); outline-offset: -3px; }
+.ot-card.ok .ot-num { background: var(--text); color: var(--bg); }
+.ot-num { font-family: "Press Start 2P", monospace; font-size: 15px; margin-bottom: 8px; }
+.ot-lbl { font-size: 11px; color: var(--text-2); }
+.ot-progress { grid-column: 1 / -1; }
+.ot-bar { height: 8px; background: var(--panel-2); border: 1px solid var(--border); }
+.ot-bar > div { height: 100%; background: var(--text); transition: width .3s; }
+.ot-prog-lbl { font-size: 11px; color: var(--text-2); margin-top: 6px; }
+.ot-target-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.ot-target-row label { font-size: 12px; color: var(--text-2); }
+.ot-target-row input { width: 120px; }
+.ot-rule-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.ot-rule { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.ot-rule input[type="checkbox"] { accent-color: var(--text); }
+.ot-rule select { width: 92px; background: var(--panel); color: var(--text); border: 1px solid var(--border); padding: 4px 6px; font-family: inherit; font-size: 12px; }
+.ot-rule-hint { font-size: 11px; color: var(--text-2); margin: 0 0 16px; }
+.ot-table-wrap { border: 1px solid var(--border); }
+.ot-table-head, .ot-row { display: grid; grid-template-columns: 1fr 1fr 2fr 60px; gap: 8px; padding: 8px 12px; align-items: center; }
+.ot-table-head { background: var(--panel); font-size: 11px; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.ot-row { border-bottom: 1px solid var(--border); font-size: 12px; }
+.ot-row:last-child { border-bottom: none; }
+.ot-note { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-del { padding: 2px 8px; background: none; border: 1px solid var(--border); color: var(--text-2); }
+.ot-del:hover { background: var(--text); color: var(--bg); border-color: var(--text); }
+.ot-empty { padding: 16px; text-align: center; color: var(--text-2); font-size: 12px; }
+.ot-add-row { display: grid; grid-template-columns: 1fr 0.8fr 2fr 90px; gap: 8px; padding: 10px 12px; background: var(--panel-2); border-top: 1px dashed var(--border-strong); }
+.ot-add-row input { width: 100%; }
+.ot-add-row .btn { padding: 4px 8px; font-size: 11px; }
+@media (max-width: 720px) {
+  .ot-summary { grid-template-columns: repeat(3, 1fr); }
+  .ot-table-head, .ot-row { grid-template-columns: 0.9fr 0.7fr 1.6fr 44px; font-size: 11px; gap: 4px; padding: 8px; }
+  .ot-add-row { grid-template-columns: 1fr 1fr; }
+}
+
 /* 减少动效偏好 */
 @media (prefers-reduced-motion: reduce) {
   #scan-sweep, body::before, body::after { display: none; }
